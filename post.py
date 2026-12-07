@@ -67,6 +67,9 @@ def main():
                and r["承認"].strip().upper() == "OK" and not r["投稿済み"].strip()]
     if not targets:
         print(f"{today}: 投稿するものはありません")
+        if not DRY and os.environ.get("IG_TOKEN"):
+            me = api("GET", os.environ["IG_USER_ID"], fields="username", access_token=os.environ["IG_TOKEN"])
+            print(f"接続確認OK: @{me.get('username')}")
         return
     for r in targets:
         if not os.path.exists(os.path.join(HERE, "images", r["ファイル"].strip())):
