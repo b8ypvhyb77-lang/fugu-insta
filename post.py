@@ -18,6 +18,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CSV_PATH = os.path.join(HERE, "posts.csv")
 JST = timezone(timedelta(hours=9))
 DRY = "--dry-run" in sys.argv
+POST_HOUR = 20  # この時刻(日本時間)より後の実行でだけ投稿する
+
+
+def fail(msg):
+    # ::error:: を付けると、ログインしなくても GitHub の Annotations に理由が出る
+    print(f"::error::{msg}")
+    sys.exit(1)
 
 
 def api(method, path, **params):
@@ -31,7 +38,14 @@ def api(method, path, **params):
         with urllib.request.urlopen(req, timeout=60) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
-        sys.exit(f"APIエラー {e.code}: {e.read().decode()}")
+        fail(f"APIエラー {e.code}: {e.read().decode()}")
+
+
+def fname_hint(cid, token):
+    try:
+        return api("GET", cid, fields="status", access_token=token).get("status", "")
+    except SystemExit:
+        return ""
 
 
 def wait_ready(cid, token):
@@ -40,9 +54,9 @@ def wait_ready(cid, token):
         if st == "FINISHED":
             return
         if st in ("ERROR", "EXPIRED"):
-            sys.exit(f"メディア処理失敗: {st}")
+            fail(f"メディア処理失敗: {st} {fname_hint(cid, token)}")
         time.sleep(10)
-    sys.exit("メディア処理がタイムアウト")
+    fail("メディア処理がタイムアウト")
 
 
 def publish(row, uid, token, base):
@@ -59,12 +73,22 @@ def publish(row, uid, token, base):
 
 
 def main():
-    today = datetime.now(JST).strftime("%Y-%m-%d")
+    now = datetime.now(JST)
+    today = now.strftime("%Y-%m-%d")
     with open(CSV_PATH, encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
         fields = list(rows[0].keys()) if rows else []
     targets = [r for r in rows if r["日付"].strip() == today
                and r["承認"].strip().upper() == "OK" and not r["投稿済み"].strip()]
+    # 投稿されずに日付が過ぎた行は自動では出さず、知らせるだけ
+    for r in rows:
+        if (r["日付"].strip() < today and r["承認"].strip().upper() == "OK"
+                and not r["投稿済み"].strip()):
+            print(f"::warning::未投稿のまま日付が過ぎています: {r['日付']} {r['ファイル']}")
+    # GitHub の予約実行は何時間も遅れることがあるので、毎時動かして20時以降だけ投稿する
+    if targets and now.hour < POST_HOUR and "--now" not in sys.argv:
+        print(f"{today}: {POST_HOUR}時前なので待ちます（{now:%H:%M}）")
+        return
     if not targets:
         print(f"{today}: 投稿するものはありません")
         if not DRY and os.environ.get("IG_TOKEN"):
@@ -73,7 +97,7 @@ def main():
         return
     for r in targets:
         if not os.path.exists(os.path.join(HERE, "images", r["ファイル"].strip())):
-            sys.exit(f"画像がありません: images/{r['ファイル']}")
+            fail(f"画像がありません: images/{r['ファイル']}")
         if DRY:
             print(f"[確認のみ] {today} {r['ファイル']}\n{r['キャプション']}\n")
             continue
