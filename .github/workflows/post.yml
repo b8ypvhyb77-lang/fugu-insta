@@ -1,8 +1,11 @@
 name: インスタ自動投稿
 on:
   schedule:
-    - cron: "0 11 * * *"   # 毎日20:00(日本時間)。GitHubの混雑で数分〜30分ほど遅れることあり
+    - cron: "5 * * * *"    # 毎時。GitHubの予約は何時間も遅れることがあるため。post.py が20時以降だけ投稿する
   workflow_dispatch:        # 手動実行ボタン
+concurrency:              # 2つ同時に動いて二重投稿しないように
+  group: insta-post
+  cancel-in-progress: false
 permissions:
   contents: write
 jobs:
@@ -17,6 +20,7 @@ jobs:
         env:
           IG_USER_ID: ${{ secrets.IG_USER_ID }}
           IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          # raw.githubusercontent は動画を video/mp4 で返さずリールが失敗するので jsDelivr 経由にする
           MEDIA_BASE_URL: https://cdn.jsdelivr.net/gh/${{ github.repository }}@${{ github.sha }}/images
         run: python post.py
       - name: 投稿済みを記録
