@@ -24,6 +24,7 @@ jobs:
           MEDIA_BASE_URL: https://cdn.jsdelivr.net/gh/${{ github.repository }}@${{ github.sha }}/images
         run: python post.py
       - name: 投稿済みを記録
+        if: always()              # 途中で失敗しても、出せた分は記録する
         run: |
           git config user.name "kuroko-bot"
           git config user.email "kuroko-bot@users.noreply.github.com"
