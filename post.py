@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """フグ練習会インスタ 自動投稿（クロコ作）
 
-posts.csv の「日付」が今日(日本時間)で、「承認」が OK、「投稿済み」が空の行を投稿する。
+posts.csv の「承認」が OK で「投稿済み」が空の行のうち、今日(日本時間, 20時以降)の分と
+出し損ねたここ3日の分を投稿する。
 ファイルが .jpg/.jpeg ならフィード画像、.mp4/.mov ならリール。
 必要な環境変数:
   IG_USER_ID      Instagramビジネスアカウントの数字ID
@@ -18,7 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CSV_PATH = os.path.join(HERE, "posts.csv")
 JST = timezone(timedelta(hours=9))
 DRY = "--dry-run" in sys.argv
-POST_HOUR = 20  # この時刻(日本時間)より後の実行でだけ投稿する
+POST_HOUR = 20  # 今日の分はこの時刻(日本時間)より後の実行で投稿する
+CATCHUP_DAYS = 3  # 出し損ねた分はこの日数前まで、次の実行で出す
 
 
 def fail(msg):
@@ -78,17 +80,20 @@ def main():
     with open(CSV_PATH, encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
         fields = list(rows[0].keys()) if rows else []
-    targets = [r for r in rows if r["日付"].strip() == today
-               and r["承認"].strip().upper() == "OK" and not r["投稿済み"].strip()]
-    # 投稿されずに日付が過ぎた行は自動では出さず、知らせるだけ
+    def ready(r):
+        return r["承認"].strip().upper() == "OK" and not r["投稿済み"].strip()
+    catchup_from = (now - timedelta(days=CATCHUP_DAYS)).strftime("%Y-%m-%d")
+    # 出し損ねた分（ここ数日）は時刻に関係なく次の実行で出す
+    late = [r for r in rows if ready(r) and catchup_from <= r["日付"].strip() < today]
     for r in rows:
-        if (r["日付"].strip() < today and r["承認"].strip().upper() == "OK"
-                and not r["投稿済み"].strip()):
-            print(f"::warning::未投稿のまま日付が過ぎています: {r['日付']} {r['ファイル']}")
-    # GitHub の予約実行は何時間も遅れることがあるので、毎時動かして20時以降だけ投稿する
-    if targets and now.hour < POST_HOUR and "--now" not in sys.argv:
-        print(f"{today}: {POST_HOUR}時前なので待ちます（{now:%H:%M}）")
-        return
+        if ready(r) and r["日付"].strip() < catchup_from:
+            print(f"::warning::日付が過ぎたので出していません: {r['日付']} {r['ファイル']}")
+    # 今日の分は20時以降の実行で出す（GitHub の予約実行は何時間も遅れることがある）
+    todays = [r for r in rows if ready(r) and r["日付"].strip() == today]
+    if todays and now.hour < POST_HOUR and "--now" not in sys.argv:
+        print(f"{today}: {POST_HOUR}時前なので今日の分は待ちます（{now:%H:%M}）")
+        todays = []
+    targets = late + todays
     if not targets:
         print(f"{today}: 投稿するものはありません")
         if not DRY and os.environ.get("IG_TOKEN"):
@@ -104,7 +109,7 @@ def main():
         mid = publish(r, os.environ["IG_USER_ID"], os.environ["IG_TOKEN"], os.environ["MEDIA_BASE_URL"])
         r["投稿済み"] = datetime.now(JST).strftime("%Y-%m-%d %H:%M") + f" id={mid}"
         print(f"投稿しました: {r['ファイル']} ({mid})")
-    if not DRY:
+        # 1件ごとに記録（あとの投稿が失敗しても、出した分を二重に出さないように）
         with open(CSV_PATH, "w", encoding="utf-8-sig", newline="") as f:
             w = csv.DictWriter(f, fieldnames=fields)
             w.writeheader()
