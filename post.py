@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """フグ練習会インスタ 自動投稿（クロコ作）
 
-posts.csv の「承認」が OK で「投稿済み」が空の行のうち、今日(日本時間, 20時以降)の分と
+posts.csv の「承認」が OK で「投稿済み」が空の行のうち、今日(日本時間, 朝6時以降)の分と
 出し損ねたここ3日の分を投稿する。
 ファイルが .jpg/.jpeg ならフィード画像、.mp4/.mov ならリール。
 必要な環境変数:
@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CSV_PATH = os.path.join(HERE, "posts.csv")
 JST = timezone(timedelta(hours=9))
 DRY = "--dry-run" in sys.argv
-POST_HOUR = 20  # 今日の分はこの時刻(日本時間)より後の実行で投稿する
+POST_HOUR = 6  # 今日の分はこの時刻(日本時間)以降の最初の実行で投稿する（深夜0〜6時は避ける）
 CATCHUP_DAYS = 3  # 出し損ねた分はこの日数前まで、次の実行で出す
 
 
@@ -88,7 +88,7 @@ def main():
     for r in rows:
         if ready(r) and r["日付"].strip() < catchup_from:
             print(f"::warning::日付が過ぎたので出していません: {r['日付']} {r['ファイル']}")
-    # 今日の分は20時以降の実行で出す（GitHub の予約実行は何時間も遅れることがある）
+    # 今日の分は朝6時以降の最初の実行で出す（GitHub の予約実行は1日数回・時刻バラバラなので、時刻より日付を守る）
     todays = [r for r in rows if ready(r) and r["日付"].strip() == today]
     if todays and now.hour < POST_HOUR and "--now" not in sys.argv:
         print(f"{today}: {POST_HOUR}時前なので今日の分は待ちます（{now:%H:%M}）")
