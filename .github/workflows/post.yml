@@ -1,7 +1,7 @@
 name: インスタ自動投稿
 on:
   schedule:
-    - cron: "5 * * * *"    # 毎時。GitHubの予約は何時間も遅れることがあるため。post.py が20時以降だけ投稿する
+    - cron: "5 * * * *"    # 毎時。GitHubの予約は何時間も遅れるため。post.py がその日の朝6時以降の最初の実行で投稿する
   workflow_dispatch:        # 手動実行ボタン
 concurrency:              # 2つ同時に動いて二重投稿しないように
   group: insta-post
